@@ -7,6 +7,9 @@ import model.Order;
 import model.OrderItem;
 import model.OrderStatus;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 public class OrderService {
     //Add the dependencies
     private CustomerService customerService;
@@ -41,6 +44,22 @@ public class OrderService {
             );
         }
 
+        for (OrderItem item : order.getItems()) {
+
+            if (item == null || item.getProduct() == null) {
+                throw new InvalidOrderException(
+                        "Every order item needs a product"
+                );
+            }
+
+            if (item.getQuantity() <= 0) {
+                throw new InvalidOrderException(
+                        "Quantity must be greater than 0 for product: "
+                                + item.getProduct().getName()
+                );
+            }
+        }
+
         return order;
     }
 
@@ -52,48 +71,47 @@ public class OrderService {
 
         order.setStatus(OrderStatus.PROCESSING);
 
-        //Check all stock first
+        int warehouseId =
+                1;
+
+        //Add up the quantity per product, so an order that lists the
+        //same product twice is checked against its combined quantity
+        Map<Integer, Integer> totalByProduct = new LinkedHashMap<>();
+        Map<Integer, String> nameByProduct = new LinkedHashMap<>();
+
         for (OrderItem item : order.getItems()) {
 
             int productId =
                     item.getProduct().getId();
 
-            int quantity =
-                    item.getQuantity();
+            totalByProduct.merge(productId, item.getQuantity(), Integer::sum);
+            nameByProduct.put(productId, item.getProduct().getName());
+        }
 
-            int warehouseId =
-                    1;
+        //Check all stock first
+        for (Map.Entry<Integer, Integer> entry : totalByProduct.entrySet()) {
 
             if (!inventoryService.hasStock(
-                    productId,
+                    entry.getKey(),
                     warehouseId,
-                    quantity)) {
+                    entry.getValue())) {
 
                 order.setStatus(OrderStatus.PENDING);
 
                 throw new OutOfStockException(
                         "Not enough stock for product: "
-                                + item.getProduct().getName()
+                                + nameByProduct.get(entry.getKey())
                 );
             }
         }
 
         //Remove stock
-        for (OrderItem item : order.getItems()) {
-
-            int productId =
-                    item.getProduct().getId();
-
-            int quantity =
-                    item.getQuantity();
-
-            int warehouseId =
-                    1;
+        for (Map.Entry<Integer, Integer> entry : totalByProduct.entrySet()) {
 
             inventoryService.removeStock(
-                    productId,
+                    entry.getKey(),
                     warehouseId,
-                    quantity
+                    entry.getValue()
             );
         }
 
